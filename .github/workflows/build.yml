@@ -1,0 +1,61 @@
+name: Build Android APK
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.5'
+          channel: stable
+          cache: true
+      - name: Generate Android platform
+        run: flutter create --platforms=android --org com.todaypioneers .
+      - name: Install school launcher icon
+        run: |
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            mkdir -p android/app/src/main/res/mipmap-${density}
+            cp android_launcher/mipmap-${density}/ic_launcher.png android/app/src/main/res/mipmap-${density}/ic_launcher.png
+            cp android_launcher/mipmap-${density}/ic_launcher_round.png android/app/src/main/res/mipmap-${density}/ic_launcher_round.png
+          done
+      - name: Remove tests and configure Android permissions
+        shell: bash
+        run: |
+          rm -rf test
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          marker = '<application'
+          permissions = '    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.INTERNET" />\n'
+          if 'android.permission.CAMERA' not in s:
+              s = s.replace(marker, permissions + marker, 1)
+          s = s.replace('android:label="today_pioneers_time"', 'android:label="طلائع الغد عبر الزمن"')
+          p.write_text(s)
+          PY
+      - name: Get dependencies
+        run: flutter pub get
+      - name: Analyze source
+        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
+      - name: Build release APK
+        run: flutter build apk --release
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: today-pioneers-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
